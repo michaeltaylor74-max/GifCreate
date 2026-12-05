@@ -1,0 +1,702 @@
+import { GIFEncoder, quantize, applyPalette } from './vendor/gifenc.esm.js';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/* ---------- Content: kept funny and kind ---------- */
+const CAPTIONS = [
+  'Absolute legend behaviour', 'Certified good egg', '10/10 would hang out again',
+  'You make Mondays bearable', 'Proof you are awesome', 'Main character energy',
+  'Too cute. Send help.', 'Powered by snacks', 'Living my best life',
+  'Nailed it (sort of)', 'Champion of naps', 'Mood: delighted',
+  'Thinking of you!', 'You crack me up', 'Best. Day. Ever.', 'Sending a big hug',
+];
+const WORD_STICKERS = [
+  { text: 'LEGEND', color: '#FFC93C' }, { text: "You've got this!", color: '#2EC4A6' },
+  { text: 'So proud of you', color: '#FF8FB1' }, { text: 'Big hugs', color: '#A592FF' },
+  { text: 'Nailed it!', color: '#FF7A5C' }, { text: 'Yay!', color: '#7FD6FF' },
+  { text: 'Love ya', color: '#FF8FB1' }, { text: 'Thank you!', color: '#FFC93C' },
+];
+const STICKERS = {
+  Happy: ['😂', '🤣', '😄', '😁', '😎', '🥳', '🤩', '😇', '🙃', '😜', '🤪', '🥹', '😍', '🤗', '😴', '🤓'],
+  Love: ['❤️', '💛', '💚', '💙', '💜', '🧡', '💖', '💕', '😘', '🫶', '🤝', '👏', '🙌', '👍', '💪', '🌈'],
+  Party: ['🎉', '🎊', '🎈', '🎂', '🎁', '🏆', '🥇', '⭐', '✨', '🔥', '💥', '💯', '👑', '🎵', '🪩', '🍾'],
+  Animals: ['🐶', '🐱', '🐨', '🦘', '🐧', '🦄', '🐸', '🐵', '🦆', '🐝', '🐢', '🐙', '🦖', '🐷', '🦉', '🐳'],
+  Food: ['🍕', '🍔', '🍟', '🌮', '🍩', '🍪', '🍰', '🍦', '☕', '🥑', '🍉', '🍌', '🥐', '🧀', '🍿', '🥞'],
+  Silly: ['🤠', '👻', '🤖', '👽', '🦸', '🕺', '💃', '🙈', '👀', '🧦', '🩴', '🥸', '🤡', '🫠', '💤', '🚀'],
+};
+const FONTS = {
+  Bold: '900 100px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+  Meme: '700 100px Impact, "Arial Narrow Bold", "Roboto Condensed", sans-serif-condensed, sans-serif',
+  Round: '700 100px "Arial Rounded MT Bold", ui-rounded, "Varela Round", system-ui, sans-serif',
+  Handwritten: '700 100px "Marker Felt", "Chalkboard SE", "Comic Sans MS", casual, cursive',
+  Fancy: 'italic 700 100px Georgia, "Times New Roman", serif',
+};
+const STYLES = ['Outline', 'Plain', 'Label'];
+const COLORS = ['#FFFFFF', '#1B1626', '#FFC93C', '#FF7A5C', '#FF8FB1', '#A592FF', '#7FD6FF', '#2EC4A6'];
+const ANIMS = ['None', 'Bounce', 'Wiggle', 'Pulse', 'Spin', 'Float'];
+const ASPECTS = { Original: null, Square: 1, Tall: 4 / 5, Story: 9 / 16, Wide: 16 / 9 };
+const SIZES = { Small: 320, Medium: 480, Large: 640 };
+const MAX_VIDEO = 6; // seconds
+const PREVIEW_LONG = 720;
+
+/* ---------- State ---------- */
+const state = {
+  media: null,          // {type:'photos', frames:[canvas], frameDur} | {type:'video', el, start, end, w, h}
+  aspect: 'Original', zoom: 1, panX: 0, panY: 0,
+  layers: [], selected: null, nextId: 1,
+  size: 'Medium', exporting: false, recording: false,
+  t0: performance.now(), result: null,
+};
+const stage = $('stage');
+const sctx = stage.getContext('2d');
+
+/* ---------- Helpers ---------- */
+let toastTimer;
+function toast(msg, ms = 3200) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+}
+function chips(container, options, isOn, onPick, render) {
+  container.textContent = '';
+  for (const opt of options) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.dataset.value = opt;
+    if (render) render(b, opt); else b.textContent = opt;
+    b.setAttribute('aria-pressed', String(isOn(opt)));
+    b.addEventListener('click', () => { onPick(opt); refreshChips(container, isOn); });
+    container.appendChild(b);
+  }
+}
+function refreshChips(container, isOn) {
+  for (const b of container.children) b.setAttribute('aria-pressed', String(isOn(b.dataset.value)));
+}
+const selectedLayer = () => state.layers.find((l) => l.id === state.selected) || null;
+
+function mediaSize() {
+  const m = state.media;
+  if (!m) return { w: 1, h: 1 };
+  if (m.type === 'video') return { w: m.w, h: m.h };
+  return { w: m.frames[0].width, h: m.frames[0].height };
+}
+function currentRatio() {
+  const fixed = ASPECTS[state.aspect];
+  if (fixed) return fixed;
+  const { w, h } = mediaSize();
+  return clamp(w / h, 0.5, 2);
+}
+function dimsFor(longSide) {
+  const r = currentRatio();
+  let w = r >= 1 ? longSide : longSide * r;
+  let h = r >= 1 ? longSide / r : longSide;
+  return { w: Math.max(2, Math.round(w / 2) * 2), h: Math.max(2, Math.round(h / 2) * 2) };
+}
+function duration() {
+  const m = state.media;
+  if (!m) return 2;
+  if (m.type === 'video') return Math.max(0.3, m.end - m.start);
+  return m.frames.length > 1 ? m.frames.length * m.frameDur : 2;
+}
+function resizeStage() {
+  const { w, h } = dimsFor(PREVIEW_LONG);
+  if (stage.width !== w || stage.height !== h) { stage.width = w; stage.height = h; }
+}
+
+/* ---------- Drawing ---------- */
+function drawMedia(ctx, W, H, t) {
+  const m = state.media;
+  ctx.fillStyle = '#1B1626'; ctx.fillRect(0, 0, W, H);
+  if (!m) return;
+  let src, mw, mh;
+  if (m.type === 'video') { src = m.el; mw = m.w; mh = m.h; }
+  else {
+    const i = m.frames.length > 1 ? Math.min(m.frames.length - 1, Math.floor(t / m.frameDur + 1e-6)) : 0;
+    src = m.frames[i]; mw = src.width; mh = src.height;
+  }
+  const s = Math.max(W / mw, H / mh) * state.zoom;
+  const dw = mw * s, dh = mh * s;
+  const x = (W - dw) / 2 + state.panX * (dw - W) / 2;
+  const y = (H - dh) / 2 + state.panY * (dh - H) / 2;
+  try { ctx.drawImage(src, x, y, dw, dh); } catch { /* video not ready yet */ }
+}
+
+function setFont(ctx, L, px) {
+  if (L.kind === 'sticker') ctx.font = `${px}px "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji", sans-serif`;
+  else ctx.font = FONTS[L.font].replace('100px', `${px}px`);
+}
+function wrapLines(ctx, text, maxW) {
+  const out = [];
+  for (const para of String(text).split('\n')) {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (!words.length) { out.push(''); continue; }
+    let line = words[0];
+    for (let i = 1; i < words.length; i++) {
+      const test = line + ' ' + words[i];
+      if (ctx.measureText(test).width <= maxW) line = test; else { out.push(line); line = words[i]; }
+    }
+    out.push(line);
+  }
+  return out;
+}
+function layout(ctx, L, W) {
+  const px = Math.max(4, L.size * W);
+  setFont(ctx, L, px);
+  if (L.kind === 'sticker') return { px, w: px * 1.2, h: px * 1.2, lines: [L.text], lh: px };
+  const pad = L.style === 'Label' ? px * 0.35 : px * 0.12;
+  const lines = wrapLines(ctx, L.text || ' ', W * 0.92 - pad * 2);
+  const lh = px * 1.15;
+  const w = Math.max(...lines.map((l) => ctx.measureText(l).width), px * 0.5) + pad * 2;
+  return { px, w, h: lines.length * lh + pad * 2, lines, lh, pad };
+}
+function animState(L, t, dur, W) {
+  const f = L.size * W;
+  const cyc = Math.max(1, Math.round(dur / 0.9));
+  const p = (t / dur) * cyc;
+  const s = Math.sin(p * 2 * Math.PI);
+  switch (L.anim) {
+    case 'Bounce': return { dy: -Math.abs(Math.sin(p * Math.PI)) * f * 0.5 };
+    case 'Wiggle': return { rot: s * 0.22 };
+    case 'Pulse': return { scale: 1 + 0.15 * s };
+    case 'Spin': return { rot: (t / dur) * 2 * Math.PI * Math.max(1, Math.round(dur / 2)) };
+    case 'Float': {
+      const q = (t / dur) * Math.max(1, Math.round(dur / 1.8)) * 2 * Math.PI;
+      return { dy: Math.sin(q) * f * 0.2, rot: Math.cos(q) * 0.06 };
+    }
+    default: return {};
+  }
+}
+function drawLayer(ctx, L, W, H, t, dur, showSelection) {
+  const lay = layout(ctx, L, W);
+  const a = animState(L, t, dur, W);
+  ctx.save();
+  ctx.translate(L.x * W + (a.dx || 0), L.y * H + (a.dy || 0));
+  ctx.rotate(L.rot + (a.rot || 0));
+  if (a.scale) ctx.scale(a.scale, a.scale);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (L.kind === 'sticker') {
+    ctx.fillStyle = '#000';
+    ctx.fillText(L.text, 0, lay.px * 0.06);
+  } else {
+    const dark = L.color === '#1B1626';
+    if (L.style === 'Label') {
+      ctx.fillStyle = L.color;
+      const r = Math.min(lay.h / 2, lay.px * 0.6);
+      ctx.beginPath(); ctx.roundRect(-lay.w / 2, -lay.h / 2, lay.w, lay.h, r); ctx.fill();
+    }
+    const y0 = -((lay.lines.length - 1) * lay.lh) / 2;
+    lay.lines.forEach((line, i) => {
+      const y = y0 + i * lay.lh;
+      if (L.style === 'Outline') {
+        ctx.lineJoin = 'round'; ctx.lineWidth = lay.px * 0.16;
+        ctx.strokeStyle = dark ? '#FFFFFF' : '#1B1626';
+        ctx.strokeText(line, 0, y);
+        ctx.fillStyle = L.color;
+      } else if (L.style === 'Label') {
+        ctx.fillStyle = dark ? '#FFFFFF' : '#1B1626';
+      } else {
+        ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = lay.px * 0.12; ctx.shadowOffsetY = lay.px * 0.04;
+        ctx.fillStyle = L.color;
+      }
+      ctx.fillText(line, 0, y);
+    });
+  }
+  ctx.restore();
+  if (showSelection) {
+    ctx.save();
+    ctx.translate(L.x * W, L.y * H); ctx.rotate(L.rot);
+    ctx.setLineDash([10, 8]); ctx.lineWidth = 3; ctx.strokeStyle = '#FFFFFF';
+    ctx.strokeRect(-lay.w / 2 - 6, -lay.h / 2 - 6, lay.w + 12, lay.h + 12);
+    ctx.lineDashOffset = 9; ctx.strokeStyle = '#6A4BE8';
+    ctx.strokeRect(-lay.w / 2 - 6, -lay.h / 2 - 6, lay.w + 12, lay.h + 12);
+    ctx.restore();
+  }
+}
+function render(ctx, W, H, t, forOutput) {
+  drawMedia(ctx, W, H, t);
+  const dur = duration();
+  for (const L of state.layers) drawLayer(ctx, L, W, H, t, dur, !forOutput && L.id === state.selected);
+}
+
+/* ---------- Preview loop ---------- */
+function previewTime() {
+  const m = state.media, dur = duration();
+  if (m && m.type === 'video') return clamp(m.el.currentTime - m.start, 0, dur);
+  return ((performance.now() - state.t0) / 1000) % dur;
+}
+function tick() {
+  requestAnimationFrame(tick);
+  if (!state.media || state.exporting) return;
+  const m = state.media;
+  if (m.type === 'video') {
+    const v = m.el;
+    if (v.currentTime >= m.end - 0.03 || v.currentTime < m.start - 0.15 || v.ended) v.currentTime = m.start;
+    if (v.paused && !document.hidden) v.play().catch(() => {});
+  }
+  render(sctx, stage.width, stage.height, previewTime(), state.recording);
+}
+
+/* ---------- Loading media ---------- */
+async function photoToCanvas(file) {
+  let src;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch {
+    src = await new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => res(img); img.onerror = () => rej(new Error('bad image'));
+      img.src = URL.createObjectURL(file);
+    });
+  }
+  const sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight;
+  const k = Math.min(1, 1600 / Math.max(sw, sh));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(sw * k)); c.height = Math.max(1, Math.round(sh * k));
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  if (src.close) src.close();
+  return c;
+}
+function loadVideo(file) {
+  return new Promise((res, rej) => {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.setAttribute('playsinline', ''); v.setAttribute('muted', '');
+    const fail = setTimeout(() => rej(new Error('timeout')), 20000);
+    v.onloadeddata = () => { clearTimeout(fail); res(v); };
+    v.onerror = () => { clearTimeout(fail); rej(new Error('bad video')); };
+    v.src = URL.createObjectURL(file);
+    v.load();
+  });
+}
+function releaseMedia() {
+  const m = state.media;
+  if (m && m.type === 'video') { m.el.pause(); URL.revokeObjectURL(m.el.src); m.el.removeAttribute('src'); m.el.load(); }
+}
+async function handleFiles(files) {
+  const list = [...files];
+  if (!list.length) return;
+  const video = list.find((f) => f.type.startsWith('video/'));
+  try {
+    if (video) {
+      const el = await loadVideo(video);
+      let d = el.duration;
+      if (!isFinite(d) || d <= 0) d = MAX_VIDEO;
+      releaseMedia();
+      state.media = { type: 'video', el, w: el.videoWidth, h: el.videoHeight, total: d, start: 0, end: Math.min(d, 3) };
+      if (list.length > 1) toast('I used the video. Photos and videos can\'t be mixed just yet.');
+    } else {
+      const photos = list.filter((f) => f.type.startsWith('image/') || !f.type).slice(0, 12);
+      if (!photos.length) throw new Error('none');
+      const frames = [];
+      for (const p of photos) frames.push(await photoToCanvas(p));
+      releaseMedia();
+      state.media = { type: 'photos', frames, frameDur: 0.6 };
+      if (list.length > 12) toast('I used the first 12 photos.');
+    }
+  } catch {
+    toast('Sorry, I couldn\'t open that one. Try a different photo or video.');
+    return;
+  }
+  openEditor();
+}
+function demoMedia() {
+  const palettes = [['#FF7A5C', '#FFC93C'], ['#6A4BE8', '#FF8FB1'], ['#2EC4A6', '#7FD6FF']];
+  const faces = ['🐨', '🦘', '🐧'];
+  const frames = palettes.map(([a, b], i) => {
+    const c = document.createElement('canvas'); c.width = 720; c.height = 720;
+    const x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 720, 720); g.addColorStop(0, a); g.addColorStop(1, b);
+    x.fillStyle = g; x.fillRect(0, 0, 720, 720);
+    x.font = '300px "Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji",sans-serif';
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(faces[i], 360, 380);
+    return c;
+  });
+  releaseMedia();
+  state.media = { type: 'photos', frames, frameDur: 0.6 };
+  openEditor();
+}
+function openEditor() {
+  Object.assign(state, { aspect: 'Original', zoom: 1, panX: 0, panY: 0, layers: [], selected: null, t0: performance.now() });
+  $('home').hidden = true; $('editor').hidden = false;
+  resizeStage(); syncTrimUI(); syncLayerUI(); showTab('trim');
+  refreshChips($('aspectChips'), (o) => o === state.aspect);
+  $('zoom').value = 1;
+  window.scrollTo(0, 0);
+}
+
+/* ---------- Trim UI ---------- */
+function syncTrimUI() {
+  const m = state.media;
+  $('videoTrim').hidden = m.type !== 'video';
+  $('photoTrim').hidden = !(m.type === 'photos' && m.frames.length > 1);
+  if (m.type === 'video') {
+    for (const id of ['trimStart', 'trimEnd']) $(id).max = m.total.toFixed(1);
+    $('trimStart').value = m.start; $('trimEnd').value = m.end;
+    updateTrimLabels();
+  } else {
+    $('frameDur').value = m.frameDur; $('durOut').textContent = m.frameDur.toFixed(1) + 's';
+  }
+}
+function updateTrimLabels() {
+  const m = state.media;
+  $('startOut').textContent = m.start.toFixed(1) + 's';
+  $('endOut').textContent = m.end.toFixed(1) + 's';
+  $('lenNote').textContent = `Your GIF will be ${(m.end - m.start).toFixed(1)} seconds long (up to ${MAX_VIDEO}).`;
+}
+function onTrim(which) {
+  const m = state.media;
+  let s = parseFloat($('trimStart').value), e = parseFloat($('trimEnd').value);
+  if (which === 'start') {
+    s = clamp(s, 0, m.total - 0.5);
+    if (e < s + 0.5) e = Math.min(m.total, s + 0.5);
+    if (e > s + MAX_VIDEO) e = s + MAX_VIDEO;
+  } else {
+    e = clamp(e, 0.5, m.total);
+    if (s > e - 0.5) s = Math.max(0, e - 0.5);
+    if (s < e - MAX_VIDEO) s = e - MAX_VIDEO;
+  }
+  m.start = s; m.end = e;
+  $('trimStart').value = s; $('trimEnd').value = e;
+  m.el.currentTime = which === 'start' ? s : Math.max(s, e - 0.6);
+  updateTrimLabels();
+}
+
+/* ---------- Layers ---------- */
+function addLayer(props) {
+  const n = state.layers.length;
+  const L = Object.assign({
+    id: state.nextId++, kind: 'text', text: '', x: 0.5, y: 0.5, size: 0.1, rot: 0,
+    anim: 'None', font: 'Bold', style: 'Outline', color: '#FFFFFF',
+  }, props);
+  if (props.y === undefined) {
+    L.y = L.kind === 'text' ? [0.84, 0.16, 0.5][n % 3] : 0.3 + ((n * 37) % 40) / 100;
+    if (L.kind === 'sticker') L.x = 0.25 + ((n * 53) % 50) / 100;
+  }
+  state.layers.push(L); state.selected = L.id; syncLayerUI();
+  return L;
+}
+function syncLayerUI() {
+  const L = selectedLayer();
+  $('layerCard').hidden = !L;
+  if (!L) return;
+  $('layerTitle').textContent = L.kind === 'text' ? 'Text' : 'Sticker ' + L.text;
+  $('textOnly').hidden = L.kind !== 'text';
+  if (document.activeElement !== $('layerText')) $('layerText').value = L.text;
+  $('layerSize').value = Math.round(L.size * 100);
+  let deg = Math.round((L.rot * 180) / Math.PI); deg = ((deg + 180) % 360 + 360) % 360 - 180;
+  $('layerRot').value = deg;
+  refreshChips($('fontChips'), (o) => o === L.font);
+  refreshChips($('styleChips'), (o) => o === L.style);
+  refreshChips($('colorChips'), (o) => o === L.color);
+  refreshChips($('animChips'), (o) => o === L.anim);
+}
+function withLayer(fn) { const L = selectedLayer(); if (L) fn(L); }
+
+/* ---------- Touch: drag, pinch, rotate ---------- */
+const pointers = new Map();
+let gesture = null;
+function canvasPoint(e) {
+  const r = stage.getBoundingClientRect();
+  return { x: ((e.clientX - r.left) / r.width) * stage.width, y: ((e.clientY - r.top) / r.height) * stage.height };
+}
+function hitTest(p) {
+  for (let i = state.layers.length - 1; i >= 0; i--) {
+    const L = state.layers[i];
+    const lay = layout(sctx, L, stage.width);
+    const dx = p.x - L.x * stage.width, dy = p.y - L.y * stage.height;
+    const c = Math.cos(-L.rot), s = Math.sin(-L.rot);
+    const lx = dx * c - dy * s, ly = dx * s + dy * c;
+    const pad = 14;
+    if (Math.abs(lx) <= Math.max(lay.w / 2, 30) + pad && Math.abs(ly) <= Math.max(lay.h / 2, 30) + pad) return L;
+  }
+  return null;
+}
+function startPinch() {
+  const [a, b] = [...pointers.values()];
+  const L = selectedLayer();
+  gesture = {
+    mode: 'pinch', dist: Math.hypot(b.x - a.x, b.y - a.y) || 1, ang: Math.atan2(b.y - a.y, b.x - a.x),
+    L, size: L ? L.size : 0, rot: L ? L.rot : 0, zoom: state.zoom,
+  };
+}
+stage.addEventListener('pointerdown', (e) => {
+  if (state.exporting || state.recording) return;
+  stage.setPointerCapture(e.pointerId);
+  const p = canvasPoint(e); pointers.set(e.pointerId, p);
+  if (pointers.size === 2) { startPinch(); return; }
+  const L = hitTest(p);
+  if (L) {
+    if (state.selected !== L.id) { state.selected = L.id; syncLayerUI(); }
+    gesture = { mode: 'layer', L, p, x: L.x, y: L.y };
+  } else {
+    if (state.selected) { state.selected = null; syncLayerUI(); }
+    gesture = { mode: 'bg', p, panX: state.panX, panY: state.panY };
+  }
+});
+stage.addEventListener('pointermove', (e) => {
+  if (!pointers.has(e.pointerId) || !gesture) return;
+  const p = canvasPoint(e); pointers.set(e.pointerId, p);
+  const W = stage.width, H = stage.height;
+  if (gesture.mode === 'pinch' && pointers.size >= 2) {
+    const [a, b] = [...pointers.values()];
+    const k = (Math.hypot(b.x - a.x, b.y - a.y) || 1) / gesture.dist;
+    const dAng = Math.atan2(b.y - a.y, b.x - a.x) - gesture.ang;
+    if (gesture.L) {
+      gesture.L.size = clamp(gesture.size * k, 0.03, 0.6);
+      gesture.L.rot = gesture.rot + dAng;
+      syncLayerUI();
+    } else {
+      state.zoom = clamp(gesture.zoom * k, 1, 3); $('zoom').value = state.zoom;
+    }
+  } else if (gesture.mode === 'layer') {
+    gesture.L.x = clamp(gesture.x + (p.x - gesture.p.x) / W, 0, 1);
+    gesture.L.y = clamp(gesture.y + (p.y - gesture.p.y) / H, 0, 1);
+  } else if (gesture.mode === 'bg') {
+    const { w: mw, h: mh } = mediaSize();
+    const s = Math.max(W / mw, H / mh) * state.zoom;
+    const ex = mw * s - W, ey = mh * s - H;
+    if (ex > 1) state.panX = clamp(gesture.panX + (2 * (p.x - gesture.p.x)) / ex, -1, 1);
+    if (ey > 1) state.panY = clamp(gesture.panY + (2 * (p.y - gesture.p.y)) / ey, -1, 1);
+  }
+});
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  if (pointers.size === 0) gesture = null;
+  else if (gesture && gesture.mode === 'pinch') gesture = null; // one finger left: wait for a fresh touch
+}
+stage.addEventListener('pointerup', endPointer);
+stage.addEventListener('pointercancel', endPointer);
+
+/* ---------- Export ---------- */
+function seekVideo(v, time) {
+  return new Promise((res) => {
+    if (Math.abs(v.currentTime - time) < 0.001) { res(); return; }
+    let done = false;
+    const finish = () => { if (done) return; done = true; v.removeEventListener('seeked', finish); res(); };
+    v.addEventListener('seeked', finish);
+    setTimeout(finish, 1500);
+    v.currentTime = time;
+  });
+}
+const nextFrame = () => new Promise((r) => setTimeout(r, 0));
+
+async function makeGif() {
+  if (state.exporting || !state.media) return;
+  const m = state.media;
+  state.exporting = true; state.selected = null; syncLayerUI();
+  $('makeBtn').disabled = true; $('makeBtn').textContent = 'Making it…';
+  $('progress').hidden = false; $('progressBar').style.width = '0%';
+  try {
+    const { w: W, h: H } = dimsFor(SIZES[state.size]);
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    const dur = duration();
+    const animated = state.layers.some((l) => l.anim !== 'None');
+    let times, delay;
+    if (m.type === 'photos' && !animated) {
+      times = m.frames.map((_, i) => i * m.frameDur + 0.001); delay = m.frameDur * 1000;
+    } else {
+      const fps = Math.min(10, 80 / dur);
+      const n = Math.max(2, Math.round(dur * fps));
+      times = Array.from({ length: n }, (_, i) => (i * dur) / n); delay = (dur * 1000) / n;
+    }
+    if (m.type === 'video') m.el.pause();
+    const gif = GIFEncoder();
+    for (let i = 0; i < times.length; i++) {
+      if (m.type === 'video') await seekVideo(m.el, Math.min(m.start + times[i], m.total - 0.01));
+      render(ctx, W, H, times[i], true);
+      const { data } = ctx.getImageData(0, 0, W, H);
+      const palette = quantize(data, 256, { format: 'rgb565' });
+      gif.writeFrame(applyPalette(data, palette, 'rgb565'), W, H, { palette, delay: Math.round(delay) });
+      $('progressBar').style.width = Math.round(((i + 1) / times.length) * 100) + '%';
+      await nextFrame();
+    }
+    gif.finish();
+    const blob = new Blob([gif.bytes()], { type: 'image/gif' });
+    showResult(blob, W, H);
+  } catch (err) {
+    console.error(err);
+    toast('Something went wrong making the GIF. Try the Small size.');
+  } finally {
+    if (m.type === 'video') m.el.currentTime = m.start;
+    state.exporting = false; state.t0 = performance.now();
+    $('makeBtn').disabled = false; $('makeBtn').textContent = 'Make my GIF';
+    $('progress').hidden = true;
+  }
+}
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function videoMime() {
+  if (!window.MediaRecorder || !stage.captureStream) return null;
+  return ['video/mp4;codecs=avc1', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t)) || null;
+}
+function showResult(blob, W, H) {
+  if (state.result) URL.revokeObjectURL(state.result.url);
+  state.result = { blob, url: URL.createObjectURL(blob) };
+  $('resultImg').src = state.result.url;
+  const mb = blob.size / 1048576;
+  $('resultInfo').textContent = `${W} × ${H}, ${mb < 0.1 ? Math.round(blob.size / 1024) + ' KB' : mb.toFixed(1) + ' MB'}` +
+    (mb > 12 ? '. That\'s big for WhatsApp. Try the Small size or a shorter trim.' : '');
+  $('resultTip').textContent = isIOS
+    ? 'To keep it in Photos: tap Share, then Save Image.'
+    : 'Tap Share, then pick WhatsApp and choose who gets it.';
+  $('shareVideo').hidden = !videoMime();
+  $('resultDlg').showModal();
+}
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+async function shareBlob(blob, name) {
+  const file = new File([blob], name, { type: blob.type.split(';')[0] });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  download(blob, name);
+  toast('Sharing isn\'t available in this browser, so I saved it instead. You can attach it in WhatsApp.', 5000);
+}
+const fileName = (ext) => `bobos-gif-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.${ext}`;
+
+async function recordVideo() {
+  const mime = videoMime();
+  if (!mime || state.recording) return null;
+  const m = state.media, dur = duration();
+  const loops = Math.max(1, Math.ceil(3 / dur));
+  state.recording = true; state.selected = null; syncLayerUI();
+  try {
+    if (m.type === 'video') await seekVideo(m.el, m.start);
+    state.t0 = performance.now();
+    const stream = stage.captureStream(30);
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2500000 });
+    const parts = [];
+    rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+    const stopped = new Promise((r) => { rec.onstop = r; });
+    rec.start();
+    await new Promise((r) => setTimeout(r, dur * loops * 1000));
+    rec.stop(); await stopped;
+    stream.getTracks().forEach((t) => t.stop());
+    return new Blob(parts, { type: 'video/mp4' });
+  } finally { state.recording = false; }
+}
+
+/* ---------- Tabs ---------- */
+function showTab(name) {
+  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+  for (const p of document.querySelectorAll('.panel')) p.hidden = p.id !== 'panel-' + name;
+}
+
+/* ---------- Wire up ---------- */
+function init() {
+  $('pickBtn').onclick = () => $('file').click();
+  $('changeBtn').onclick = () => $('file').click();
+  $('demoBtn').onclick = demoMedia;
+  $('file').onchange = (e) => { handleFiles(e.target.files); e.target.value = ''; };
+  for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => showTab(b.dataset.tab);
+
+  // Trim
+  $('trimStart').oninput = () => onTrim('start');
+  $('trimEnd').oninput = () => onTrim('end');
+  $('frameDur').oninput = (e) => {
+    state.media.frameDur = parseFloat(e.target.value);
+    $('durOut').textContent = state.media.frameDur.toFixed(1) + 's';
+  };
+  chips($('aspectChips'), Object.keys(ASPECTS), (o) => o === state.aspect, (o) => {
+    state.aspect = o; state.panX = 0; state.panY = 0; resizeStage();
+  });
+  $('zoom').oninput = (e) => { state.zoom = parseFloat(e.target.value); };
+
+  // Text
+  const addTyped = () => {
+    const v = $('newText').value.trim();
+    if (!v) { $('newText').focus(); return; }
+    addLayer({ kind: 'text', text: v }); $('newText').value = ''; $('newText').blur();
+  };
+  $('addText').onclick = addTyped;
+  $('newText').onkeydown = (e) => { if (e.key === 'Enter') addTyped(); };
+  $('surprise').onclick = () => addLayer({ kind: 'text', text: CAPTIONS[Math.floor(Math.random() * CAPTIONS.length)] });
+
+  // Stickers
+  let cat = 'Happy';
+  const fillGrid = () => {
+    const grid = $('stickerGrid'); grid.textContent = '';
+    for (const em of STICKERS[cat]) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = em; b.setAttribute('aria-label', 'Add sticker ' + em);
+      b.onclick = () => addLayer({ kind: 'sticker', text: em, size: 0.22, anim: 'Bounce' });
+      grid.appendChild(b);
+    }
+  };
+  chips($('stickerCats'), Object.keys(STICKERS), (o) => o === cat, (o) => { cat = o; fillGrid(); });
+  fillGrid();
+  for (const w of WORD_STICKERS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.textContent = w.text;
+    b.style.background = w.color; b.style.borderColor = w.color; b.style.color = '#1B1626';
+    b.onclick = () => addLayer({ kind: 'text', text: w.text, style: 'Label', color: w.color, font: 'Round', size: 0.08, rot: -0.1, anim: 'Wiggle', y: 0.3 + Math.random() * 0.4 });
+    $('wordStickers').appendChild(b);
+  }
+
+  // Selected layer controls
+  $('layerText').oninput = (e) => withLayer((L) => { L.text = e.target.value; });
+  $('layerSize').oninput = (e) => withLayer((L) => { L.size = parseInt(e.target.value, 10) / 100; });
+  $('layerRot').oninput = (e) => withLayer((L) => { L.rot = (parseInt(e.target.value, 10) * Math.PI) / 180; });
+  chips($('fontChips'), Object.keys(FONTS), () => false, (o) => withLayer((L) => { L.font = o; }));
+  chips($('styleChips'), STYLES, () => false, (o) => withLayer((L) => { L.style = o; }));
+  chips($('colorChips'), COLORS, () => false, (o) => withLayer((L) => { L.color = o; }), (b, o) => {
+    b.style.background = o; b.setAttribute('aria-label', 'Colour ' + o);
+  });
+  chips($('animChips'), ANIMS, () => false, (o) => withLayer((L) => { L.anim = o; }));
+  for (const id of ['fontChips', 'styleChips', 'colorChips', 'animChips']) $(id).addEventListener('click', syncLayerUI);
+  $('layerDone').onclick = () => { state.selected = null; syncLayerUI(); };
+  $('layerDelete').onclick = () => {
+    state.layers = state.layers.filter((l) => l.id !== state.selected); state.selected = null; syncLayerUI();
+  };
+  $('layerFront').onclick = () => withLayer((L) => {
+    state.layers = state.layers.filter((l) => l !== L).concat(L);
+  });
+
+  // Share
+  chips($('sizeChips'), Object.keys(SIZES), (o) => o === state.size, (o) => { state.size = o; });
+  $('makeBtn').onclick = makeGif;
+  $('shareGif').onclick = () => state.result && shareBlob(state.result.blob, fileName('gif'));
+  $('saveGif').onclick = () => { if (state.result) { download(state.result.blob, fileName('gif')); toast('Saved! Look in your downloads or files.'); } };
+  $('closeResult').onclick = () => $('resultDlg').close();
+  $('shareVideo').onclick = async () => {
+    const btn = $('shareVideo');
+    if (state.video) { shareBlob(state.video, fileName('mp4')); return; }
+    btn.disabled = true; btn.textContent = 'Recording a few seconds…';
+    try {
+      const blob = await recordVideo();
+      if (!blob || !blob.size) throw new Error('empty');
+      state.video = blob; btn.textContent = 'Video ready. Tap to share';
+    } catch {
+      toast('Couldn\'t make the video on this phone. The GIF still works.');
+      btn.textContent = 'Send as a short video instead';
+    }
+    btn.disabled = false;
+  };
+  $('resultDlg').addEventListener('close', () => {
+    state.video = null; $('shareVideo').textContent = 'Send as a short video instead';
+  });
+
+  // Install / help
+  let installEvt = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; $('installBtn').hidden = false; });
+  $('installBtn').onclick = async () => { if (installEvt) { installEvt.prompt(); installEvt = null; $('installBtn').hidden = true; } };
+  $('helpBtn').onclick = () => $('helpDlg').showModal();
+  $('closeHelp').onclick = () => $('helpDlg').close();
+  $('shareApp').onclick = async () => {
+    const data = { title: "Bobo's GIFs", text: 'Make funny, kind GIFs from your own photos:', url: location.href.split('#')[0] };
+    if (navigator.share) { try { await navigator.share(data); } catch { /* cancelled */ } }
+    else { try { await navigator.clipboard.writeText(data.url); toast('Link copied!'); } catch { toast(data.url, 6000); } }
+  };
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  requestAnimationFrame(tick);
+}
+init();
+
+// Small hook so the app can be checked automatically.
+window.__bobo = { state, makeGif, addLayer, handleFiles };

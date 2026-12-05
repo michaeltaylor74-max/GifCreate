@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bobo's GIFs – make kind, funny GIFs</title>
+<meta name="description" content="Turn your own photos and videos into funny, kind GIFs. Trim, add text and stickers, then share to WhatsApp or save.">
+<meta name="theme-color" content="#FF6B4A">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bobo's GIFs">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icons/icon-192.png" alt="" width="32" height="32"><span>Bobo's GIFs</span></div>
+  <button id="helpBtn" class="btn ghost small">Get the app</button>
+</header>
+
+<main>
+  <!-- Home -->
+  <section id="home" class="home">
+    <div class="hero">
+      <div class="hero-emoji" aria-hidden="true"><span>🥳</span><span>💛</span><span>😂</span></div>
+      <h1>Make a GIF that makes someone's day</h1>
+      <p>Pick a photo or video, trim it, add words and stickers, then send it to your people.</p>
+      <button id="pickBtn" class="btn primary big">Choose photos or a video</button>
+      <button id="demoBtn" class="btn ghost">Just let me play first</button>
+    </div>
+    <ol class="steps">
+      <li><b>Pick</b> one or more photos, or a short video.</li>
+      <li><b>Trim</b> it to the good bit.</li>
+      <li><b>Decorate</b> with text and stickers.</li>
+      <li><b>Share</b> to WhatsApp, or save it anywhere.</li>
+    </ol>
+    <p class="private">Your photos never leave your phone. Everything is made right here on your device.</p>
+  </section>
+
+  <!-- Editor -->
+  <section id="editor" class="editor" hidden>
+    <div class="stage-wrap">
+      <canvas id="stage" width="720" height="720" aria-label="GIF preview. Drag text and stickers to move them."></canvas>
+    </div>
+
+    <div id="layerCard" class="card layer-card" hidden>
+      <div class="row between">
+        <strong id="layerTitle">Text</strong>
+        <div class="row">
+          <button id="layerFront" class="btn ghost small">To front</button>
+          <button id="layerDelete" class="btn danger small">Delete</button>
+          <button id="layerDone" class="btn primary small">Done</button>
+        </div>
+      </div>
+      <div id="textOnly">
+        <label class="field"><span>Words</span><input id="layerText" type="text" maxlength="80" autocomplete="off"></label>
+        <div class="field"><span>Lettering</span><div id="fontChips" class="chips"></div></div>
+        <div class="field"><span>Look</span><div id="styleChips" class="chips"></div></div>
+        <div class="field"><span>Colour</span><div id="colorChips" class="chips swatches"></div></div>
+      </div>
+      <label class="field"><span>Size</span><input id="layerSize" type="range" min="3" max="60" step="1"></label>
+      <label class="field"><span>Tilt</span><input id="layerRot" type="range" min="-180" max="180" step="1"></label>
+      <div class="field"><span>Movement</span><div id="animChips" class="chips"></div></div>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Editing steps">
+      <button role="tab" data-tab="trim" aria-selected="true">✂️ Trim</button>
+      <button role="tab" data-tab="text" aria-selected="false">💬 Text</button>
+      <button role="tab" data-tab="stickers" aria-selected="false">⭐ Stickers</button>
+      <button role="tab" data-tab="share" aria-selected="false">🚀 Share</button>
+    </nav>
+
+    <div class="panels">
+      <div class="panel card" id="panel-trim">
+        <div id="videoTrim" hidden>
+          <label class="field"><span>Start <output id="startOut">0.0s</output></span><input id="trimStart" type="range" min="0" max="1" step="0.1" value="0"></label>
+          <label class="field"><span>End <output id="endOut">0.0s</output></span><input id="trimEnd" type="range" min="0" max="1" step="0.1" value="1"></label>
+          <p class="note" id="lenNote"></p>
+        </div>
+        <div id="photoTrim" hidden>
+          <label class="field"><span>Time on each photo <output id="durOut">0.6s</output></span><input id="frameDur" type="range" min="0.2" max="2" step="0.1" value="0.6"></label>
+        </div>
+        <div class="field"><span>Shape</span><div id="aspectChips" class="chips"></div></div>
+        <label class="field"><span>Zoom in</span><input id="zoom" type="range" min="1" max="3" step="0.01" value="1"></label>
+        <p class="note">Drag the picture to choose which part shows.</p>
+        <button id="changeBtn" class="btn ghost">Pick something different</button>
+      </div>
+
+      <div class="panel card" id="panel-text" hidden>
+        <div class="row">
+          <input id="newText" type="text" maxlength="80" placeholder="Type something fun…" autocomplete="off" aria-label="New text">
+          <button id="addText" class="btn primary">Add</button>
+        </div>
+        <button id="surprise" class="btn ghost">🎲 Surprise me with a caption</button>
+        <p class="note">Tap any text on the picture to change it. Drag to move, pinch to resize.</p>
+      </div>
+
+      <div class="panel card" id="panel-stickers" hidden>
+        <div id="stickerCats" class="chips"></div>
+        <div id="stickerGrid" class="sticker-grid"></div>
+        <div class="field"><span>Kind words</span><div id="wordStickers" class="chips"></div></div>
+      </div>
+
+      <div class="panel card" id="panel-share" hidden>
+        <div class="field"><span>Size</span><div id="sizeChips" class="chips"></div></div>
+        <button id="makeBtn" class="btn primary big">Make my GIF</button>
+        <div id="progress" class="progress" hidden><div id="progressBar"></div></div>
+        <p class="note" id="shareNote">Smaller GIFs send faster on WhatsApp.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Result -->
+<dialog id="resultDlg" class="sheet">
+  <h2>Ta-da! 🎉</h2>
+  <img id="resultImg" alt="Your finished GIF">
+  <p class="note" id="resultInfo"></p>
+  <button id="shareGif" class="btn whatsapp big">Share to WhatsApp and more</button>
+  <button id="saveGif" class="btn primary">Save to my device</button>
+  <button id="shareVideo" class="btn ghost" hidden>Send as a short video instead</button>
+  <button id="closeResult" class="btn ghost">Keep editing</button>
+  <p class="note" id="resultTip"></p>
+</dialog>
+
+<!-- Install help -->
+<dialog id="helpDlg" class="sheet">
+  <h2>Put Bobo's GIFs on your phone</h2>
+  <p>It's free and there's no app store needed.</p>
+  <button id="installBtn" class="btn primary big" hidden>Install Bobo's GIFs</button>
+  <div class="how">
+    <h3>iPhone or iPad</h3>
+    <ol><li>Open this page in Safari.</li><li>Tap the Share button.</li><li>Choose <b>Add to Home Screen</b>.</li></ol>
+    <h3>Android</h3>
+    <ol><li>Open this page in Chrome.</li><li>Tap the menu (three dots).</li><li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li></ol>
+  </div>
+  <button id="shareApp" class="btn ghost">Send this app to a friend</button>
+  <button id="closeHelp" class="btn ghost">Close</button>
+</dialog>
+
+<input id="file" type="file" accept="image/*,video/*" multiple hidden>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
