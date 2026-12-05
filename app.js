@@ -1,29 +1,32 @@
 import { GIFEncoder, quantize, applyPalette } from './vendor/gifenc.esm.js';
+import { SCENES, SCENE_CATS, drawScene } from './scenes.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /* ---------- Content: kept funny and kind ---------- */
 const CAPTIONS = [
-  'Absolute legend behaviour', 'Certified good egg', '10/10 would hang out again',
-  'You make Mondays bearable', 'Proof you are awesome', 'Main character energy',
-  'Too cute. Send help.', 'Powered by snacks', 'Living my best life',
-  'Nailed it (sort of)', 'Champion of naps', 'Mood: delighted',
-  'Thinking of you!', 'You crack me up', 'Best. Day. Ever.', 'Sending a big hug',
+  'Sausages in the rain. Tradition.', 'Rain can\'t stop the sizzle', 'Running late. As is tradition.',
+  'We said 9. It\'s 9:47.', 'Five minutes away (not in the car yet)', 'Are we there yet?',
+  'Just a quick walk (two hours later)', 'Beach day = best day', 'Sun\'s out, thongs out',
+  'Another day in paradise', 'Forgot the sunscreen. Again.', 'Sand in everything. Worth it.',
+  'Gone bush. Back whenever.', 'Wheels up, worries down', 'Who packed the snacks? Legend.',
+  'Absolute legend behaviour', 'Certified good egg', 'You make my day', 'Best. Day. Ever.', 'Sending a big hug',
 ];
 const WORD_STICKERS = [
   { text: 'LEGEND', color: '#FFC93C' }, { text: "You've got this!", color: '#2EC4A6' },
-  { text: 'So proud of you', color: '#FF8FB1' }, { text: 'Big hugs', color: '#A592FF' },
-  { text: 'Nailed it!', color: '#FF7A5C' }, { text: 'Yay!', color: '#7FD6FF' },
-  { text: 'Love ya', color: '#FF8FB1' }, { text: 'Thank you!', color: '#FFC93C' },
+  { text: 'Beach o\'clock', color: '#7FD6FF' }, { text: 'Running late!', color: '#FF7A5C' },
+  { text: 'Snag time', color: '#FFC93C' }, { text: 'Walkies!', color: '#2EC4A6' },
+  { text: 'Road trip!', color: '#A592FF' }, { text: 'Big hugs', color: '#FF8FB1' },
+  { text: 'So proud of you', color: '#FF8FB1' }, { text: 'Love ya', color: '#A592FF' },
 ];
 const STICKERS = {
-  Happy: ['😂', '🤣', '😄', '😁', '😎', '🥳', '🤩', '😇', '🙃', '😜', '🤪', '🥹', '😍', '🤗', '😴', '🤓'],
-  Love: ['❤️', '💛', '💚', '💙', '💜', '🧡', '💖', '💕', '😘', '🫶', '🤝', '👏', '🙌', '👍', '💪', '🌈'],
-  Party: ['🎉', '🎊', '🎈', '🎂', '🎁', '🏆', '🥇', '⭐', '✨', '🔥', '💥', '💯', '👑', '🎵', '🪩', '🍾'],
-  Animals: ['🐶', '🐱', '🐨', '🦘', '🐧', '🦄', '🐸', '🐵', '🦆', '🐝', '🐢', '🐙', '🦖', '🐷', '🦉', '🐳'],
-  Food: ['🍕', '🍔', '🍟', '🌮', '🍩', '🍪', '🍰', '🍦', '☕', '🥑', '🍉', '🍌', '🥐', '🧀', '🍿', '🥞'],
-  Silly: ['🤠', '👻', '🤖', '👽', '🦸', '🕺', '💃', '🙈', '👀', '🧦', '🩴', '🥸', '🤡', '🫠', '💤', '🚀'],
+  Beach: ['🏖️', '🌊', '🏄', '☀️', '🩴', '🐚', '🦀', '🕶️', '🍦', '🐬', '⛱️', '🧴', '🐠', '🩳', '👙', '🌴'],
+  Bush: ['🦘', '🐨', '🌳', '🏕️', '🔥', '🥾', '🦜', '🦎', '🌿', '🪵', '🐍', '🕷️', '🦉', '🌙', '⭐', '🪃'],
+  Trips: ['✈️', '🚗', '🧳', '🗺️', '⛽', '🚙', '🚐', '🎒', '📸', '🛫', '🧭', '🚦', '🛣️', '🎧', '🥤', '💤'],
+  Family: ['🌭', '☔', '⏰', '🏃', '🚶', '🐕', '🥪', '☕', '🧢', '💨', '🌧️', '👟', '🍉', '🧺', '🫶', '❤️'],
+  Happy: ['😂', '🤣', '😄', '😎', '🥳', '🤩', '😇', '🙃', '😜', '🤪', '🥹', '😍', '🤗', '😴', '👏', '🙌'],
+  Party: ['🎉', '🎊', '🎈', '🎂', '🎁', '🏆', '🥇', '✨', '💥', '💯', '👑', '🎵', '👍', '💪', '💛', '🌈'],
 };
 const FONTS = {
   Bold: '900 100px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
@@ -273,6 +276,17 @@ function releaseMedia() {
 async function handleFiles(files) {
   const list = [...files];
   if (!list.length) return;
+  const appending = state.appendMode && state.media && state.media.type === 'photos';
+  state.appendMode = false;
+  if (appending) {
+    const m = state.media;
+    const photos = list.filter((f) => f.type.startsWith('image/') || !f.type).slice(0, 12 - m.frames.length);
+    if (!photos.length) { toast('Only photos can be added here.'); return; }
+    try { for (const p of photos) m.frames.push(await photoToCanvas(p)); }
+    catch { toast('Sorry, I couldn\'t open one of those photos.'); }
+    state.t0 = performance.now(); syncTrimUI();
+    return;
+  }
   const video = list.find((f) => f.type.startsWith('video/'));
   try {
     if (video) {
@@ -297,25 +311,74 @@ async function handleFiles(files) {
   }
   openEditor();
 }
-function demoMedia() {
-  const palettes = [['#FF7A5C', '#FFC93C'], ['#6A4BE8', '#FF8FB1'], ['#2EC4A6', '#7FD6FF']];
-  const faces = ['🐨', '🦘', '🐧'];
-  const frames = palettes.map(([a, b], i) => {
-    const c = document.createElement('canvas'); c.width = 720; c.height = 720;
-    const x = c.getContext('2d');
-    const g = x.createLinearGradient(0, 0, 720, 720); g.addColorStop(0, a); g.addColorStop(1, b);
-    x.fillStyle = g; x.fillRect(0, 0, 720, 720);
-    x.font = '300px "Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji",sans-serif';
-    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(faces[i], 360, 380);
-    return c;
-  });
+const picked = []; // ids of chosen built-in pictures, in order
+function useScenes() {
+  if (!picked.length) return;
+  const frames = picked.map((id) => drawScene(SCENES.find((sc) => sc.id === id), 720));
   releaseMedia();
-  state.media = { type: 'photos', frames, frameDur: 0.6 };
+  state.media = { type: 'photos', frames, frameDur: 0.8 };
   openEditor();
+}
+function goHome() {
+  releaseMedia(); state.media = null; state.layers = []; state.selected = null;
+  $('editor').hidden = true; $('home').hidden = false; syncPickBar(); window.scrollTo(0, 0);
+}
+function syncPickBar() {
+  $('pickBar').hidden = !picked.length || $('home').hidden;
+  $('useScenes').textContent = picked.length === 1 ? 'Use this picture' : `Use these ${picked.length} pictures`;
+  for (const b of $('sceneGrid').children) {
+    const i = picked.indexOf(b.dataset.id);
+    b.setAttribute('aria-pressed', String(i >= 0));
+    b.querySelector('.badge').textContent = i >= 0 ? String(i + 1) : '';
+  }
+}
+function fillScenes(cat) {
+  const grid = $('sceneGrid'); grid.textContent = '';
+  for (const sc of SCENES) {
+    if (cat !== 'All' && sc.cat !== cat) continue;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'scene'; b.dataset.id = sc.id;
+    const thumb = drawScene(sc, 240); thumb.setAttribute('aria-hidden', 'true');
+    const badge = document.createElement('span'); badge.className = 'badge';
+    const label = document.createElement('span'); label.className = 'label'; label.textContent = sc.name;
+    b.append(thumb, badge, label);
+    b.onclick = () => {
+      const i = picked.indexOf(sc.id);
+      if (i >= 0) picked.splice(i, 1);
+      else if (picked.length >= 12) { toast('Twelve pictures is the most one GIF can hold.'); return; }
+      else picked.push(sc.id);
+      syncPickBar();
+    };
+    grid.appendChild(b);
+  }
+  syncPickBar();
+}
+function buildStrip() {
+  const m = state.media, strip = $('strip'); strip.textContent = '';
+  m.frames.forEach((f, i) => {
+    const cell = document.createElement('div'); cell.className = 'cell';
+    const t = document.createElement('canvas'); t.width = t.height = 120;
+    const k = Math.max(120 / f.width, 120 / f.height);
+    t.getContext('2d').drawImage(f, (120 - f.width * k) / 2, (120 - f.height * k) / 2, f.width * k, f.height * k);
+    cell.appendChild(t);
+    if (m.frames.length > 1) {
+      const x = document.createElement('button');
+      x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', `Remove picture ${i + 1}`);
+      x.onclick = () => { m.frames.splice(i, 1); state.t0 = performance.now(); resizeStage(); syncTrimUI(); };
+      cell.appendChild(x);
+    }
+    strip.appendChild(cell);
+  });
+  if (m.frames.length < 12) {
+    const add = document.createElement('button');
+    add.type = 'button'; add.className = 'cell add'; add.textContent = '+ My photos';
+    add.onclick = () => { state.appendMode = true; $('file').click(); };
+    strip.appendChild(add);
+  }
 }
 function openEditor() {
   Object.assign(state, { aspect: 'Original', zoom: 1, panX: 0, panY: 0, layers: [], selected: null, t0: performance.now() });
-  $('home').hidden = true; $('editor').hidden = false;
+  $('home').hidden = true; $('editor').hidden = false; $('pickBar').hidden = true;
   resizeStage(); syncTrimUI(); syncLayerUI(); showTab('trim');
   refreshChips($('aspectChips'), (o) => o === state.aspect);
   $('zoom').value = 1;
@@ -326,13 +389,14 @@ function openEditor() {
 function syncTrimUI() {
   const m = state.media;
   $('videoTrim').hidden = m.type !== 'video';
-  $('photoTrim').hidden = !(m.type === 'photos' && m.frames.length > 1);
+  $('photoTrim').hidden = m.type !== 'photos';
   if (m.type === 'video') {
     for (const id of ['trimStart', 'trimEnd']) $(id).max = m.total.toFixed(1);
     $('trimStart').value = m.start; $('trimEnd').value = m.end;
     updateTrimLabels();
   } else {
     $('frameDur').value = m.frameDur; $('durOut').textContent = m.frameDur.toFixed(1) + 's';
+    $('durField').hidden = m.frames.length < 2; buildStrip();
   }
 }
 function updateTrimLabels() {
@@ -587,9 +651,13 @@ function showTab(name) {
 
 /* ---------- Wire up ---------- */
 function init() {
-  $('pickBtn').onclick = () => $('file').click();
-  $('changeBtn').onclick = () => $('file').click();
-  $('demoBtn').onclick = demoMedia;
+  $('pickBtn').onclick = () => { state.appendMode = false; $('file').click(); };
+  $('changeBtn').onclick = goHome;
+  let sceneCat = 'All';
+  chips($('sceneCats'), SCENE_CATS, (o) => o === sceneCat, (o) => { sceneCat = o; fillScenes(o); });
+  fillScenes(sceneCat);
+  $('useScenes').onclick = useScenes;
+  $('clearScenes').onclick = () => { picked.length = 0; syncPickBar(); };
   $('file').onchange = (e) => { handleFiles(e.target.files); e.target.value = ''; };
   for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => showTab(b.dataset.tab);
 
@@ -616,7 +684,7 @@ function init() {
   $('surprise').onclick = () => addLayer({ kind: 'text', text: CAPTIONS[Math.floor(Math.random() * CAPTIONS.length)] });
 
   // Stickers
-  let cat = 'Happy';
+  let cat = 'Beach';
   const fillGrid = () => {
     const grid = $('stickerGrid'); grid.textContent = '';
     for (const em of STICKERS[cat]) {
@@ -699,4 +767,4 @@ function init() {
 init();
 
 // Small hook so the app can be checked automatically.
-window.__bobo = { state, makeGif, addLayer, handleFiles };
+window.__bobo = { state, makeGif, addLayer, handleFiles, picked };

@@ -23,19 +23,20 @@
   <!-- Home -->
   <section id="home" class="home">
     <div class="hero">
-      <div class="hero-emoji" aria-hidden="true"><span>🥳</span><span>💛</span><span>😂</span></div>
+      <div class="hero-emoji" aria-hidden="true"><span>🏖️</span><span>☀️</span><span>🌭</span></div>
       <h1>Make a GIF that makes someone's day</h1>
-      <p>Pick a photo or video, trim it, add words and stickers, then send it to your people.</p>
-      <button id="pickBtn" class="btn primary big">Choose photos or a video</button>
-      <button id="demoBtn" class="btn ghost">Just let me play first</button>
+      <p>Start with your own photos, or pick from Bobo's sunny collection below.</p>
+      <button id="pickBtn" class="btn primary big">📷 Use my own photos or video</button>
     </div>
-    <ol class="steps">
-      <li><b>Pick</b> one or more photos, or a short video.</li>
-      <li><b>Trim</b> it to the good bit.</li>
-      <li><b>Decorate</b> with text and stickers.</li>
-      <li><b>Share</b> to WhatsApp, or save it anywhere.</li>
-    </ol>
+    <h2 class="sec">Or pick from Bobo's pictures</h2>
+    <p class="note">Tap one picture, or tap a few to flick through them in order.</p>
+    <div id="sceneCats" class="chips"></div>
+    <div id="sceneGrid" class="scene-grid"></div>
     <p class="private">Your photos never leave your phone. Everything is made right here on your device.</p>
+    <div id="pickBar" class="pickbar" hidden>
+      <button id="clearScenes" class="btn ghost">Clear</button>
+      <button id="useScenes" class="btn primary big">Use this picture</button>
+    </div>
   </section>
 
   <!-- Editor -->
@@ -79,12 +80,13 @@
           <p class="note" id="lenNote"></p>
         </div>
         <div id="photoTrim" hidden>
-          <label class="field"><span>Time on each photo <output id="durOut">0.6s</output></span><input id="frameDur" type="range" min="0.2" max="2" step="0.1" value="0.6"></label>
+          <div class="field"><span>Your pictures</span><div id="strip" class="strip"></div></div>
+          <label class="field" id="durField"><span>Time on each picture <output id="durOut">0.6s</output></span><input id="frameDur" type="range" min="0.2" max="2" step="0.1" value="0.6"></label>
         </div>
         <div class="field"><span>Shape</span><div id="aspectChips" class="chips"></div></div>
         <label class="field"><span>Zoom in</span><input id="zoom" type="range" min="1" max="3" step="0.01" value="1"></label>
         <p class="note">Drag the picture to choose which part shows.</p>
-        <button id="changeBtn" class="btn ghost">Pick something different</button>
+        <button id="changeBtn" class="btn ghost">← Start again with different pictures</button>
       </div>
 
       <div class="panel card" id="panel-text" hidden>
