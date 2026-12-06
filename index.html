@@ -30,8 +30,24 @@
     </div>
     <h2 class="sec">Or pick from Bobo's pictures</h2>
     <p class="note">Tap one picture, or tap a few to flick through them in order.</p>
-    <div id="sceneCats" class="chips"></div>
-    <div id="sceneGrid" class="scene-grid"></div>
+    <div class="seg" role="group" aria-label="Picture style">
+      <button id="modeCartoon" type="button" aria-pressed="true">🎨 Cartoon</button>
+      <button id="modeReal" type="button" aria-pressed="false">📷 Real photos</button>
+    </div>
+    <div id="cartoonPane">
+      <div id="sceneCats" class="chips"></div>
+      <div id="sceneGrid" class="scene-grid"></div>
+    </div>
+    <div id="realPane" hidden>
+      <div id="webThemes" class="chips"></div>
+      <form id="webForm" class="row">
+        <input id="webQ" type="text" placeholder="Or search the web for any photo…" aria-label="Search the web for photos" enterkeyhint="search" autocomplete="off">
+        <button class="btn primary">Search</button>
+      </form>
+      <p id="webStatus" class="note" role="status"></p>
+      <div id="webGrid" class="scene-grid"></div>
+      <p class="note">Real photos come from Openverse and Wikimedia Commons, which collect free-to-use pictures. This part needs an internet connection.</p>
+    </div>
     <p class="private">Your photos never leave your phone. Everything is made right here on your device.</p>
     <div id="pickBar" class="pickbar" hidden>
       <button id="clearScenes" class="btn ghost">Clear</button>

@@ -215,3 +215,14 @@ dialog.sheet ol { margin: 0; padding-left: 22px; }
   border: 2px dashed var(--line); color: var(--ink); font: inherit; font-weight: 700; font-size: .8rem;
   cursor: pointer; padding: 4px;
 }
+
+/* Cartoon / real photo switch and web results */
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 12px 0 4px; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
+.seg button { font: inherit; font-weight: 800; min-height: 46px; border: 0; border-radius: 13px; background: transparent; color: var(--ink); cursor: pointer; }
+.seg button[aria-pressed=true] { background: var(--violet); color: #fff; }
+@media (prefers-color-scheme: dark) { .seg button[aria-pressed=true] { color: #17112B; } }
+.seg button:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+#realPane { display: grid; gap: 10px; }
+#realPane .chips { margin: 6px 0 0; }
+.scene img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--line); }
+.scene .label small { display: block; font-weight: 400; font-size: .72rem; color: var(--muted); overflow-wrap: anywhere; }

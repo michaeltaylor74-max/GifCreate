@@ -8,7 +8,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const CAPTIONS = [
   'Sausages in the rain. Tradition.', 'Rain can\'t stop the sizzle', 'Running late. As is tradition.',
   'We said 9. It\'s 9:47.', 'Five minutes away (not in the car yet)', 'Are we there yet?',
-  'Just a quick walk (two hours later)', 'Beach day = best day', 'Sun\'s out, thongs out',
+  'Let\'s go for a walk!', 'Just a quick walk (two hours later)', 'Beach day = best day', 'Sun\'s out, thongs out',
   'Another day in paradise', 'Forgot the sunscreen. Again.', 'Sand in everything. Worth it.',
   'Gone bush. Back whenever.', 'Wheels up, worries down', 'Who packed the snacks? Legend.',
   'Absolute legend behaviour', 'Certified good egg', 'You make my day', 'Best. Day. Ever.', 'Sending a big hug',
@@ -16,7 +16,7 @@ const CAPTIONS = [
 const WORD_STICKERS = [
   { text: 'LEGEND', color: '#FFC93C' }, { text: "You've got this!", color: '#2EC4A6' },
   { text: 'Beach o\'clock', color: '#7FD6FF' }, { text: 'Running late!', color: '#FF7A5C' },
-  { text: 'Snag time', color: '#FFC93C' }, { text: 'Walkies!', color: '#2EC4A6' },
+  { text: 'Snag time', color: '#FFC93C' }, { text: "Let's go for a walk", color: '#2EC4A6' },
   { text: 'Road trip!', color: '#A592FF' }, { text: 'Big hugs', color: '#FF8FB1' },
   { text: 'So proud of you', color: '#FF8FB1' }, { text: 'Love ya', color: '#A592FF' },
 ];
@@ -311,10 +311,37 @@ async function handleFiles(files) {
   }
   openEditor();
 }
-const picked = []; // ids of chosen built-in pictures, in order
-function useScenes() {
+const picked = []; // chosen pictures in order: {key, kind:'scene'|'web', scene?, src?}
+function webToCanvas(src) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
+        x.getImageData(0, 0, 1, 1); // throws if the site doesn't allow its picture to be reused
+        res(c);
+      } catch (e) { rej(e); }
+    };
+    img.onerror = () => rej(new Error('load failed'));
+    img.src = src;
+  });
+}
+async function usePicked() {
   if (!picked.length) return;
-  const frames = picked.map((id) => drawScene(SCENES.find((sc) => sc.id === id), 720));
+  const btn = $('useScenes');
+  btn.disabled = true; btn.textContent = 'Getting your pictures…';
+  const frames = []; let missed = 0;
+  for (const it of picked) {
+    try { frames.push(it.kind === 'scene' ? drawScene(it.scene, 720) : await webToCanvas(it.src)); }
+    catch { missed++; }
+  }
+  btn.disabled = false;
+  if (!frames.length) { toast('Those pictures wouldn\'t load. Check your internet, or try different ones.'); syncPickBar(); return; }
+  if (missed) toast(missed === 1 ? 'One picture wouldn\'t load, so I left it out.' : `${missed} pictures wouldn't load, so I left them out.`);
   releaseMedia();
   state.media = { type: 'photos', frames, frameDur: 0.8 };
   openEditor();
@@ -326,32 +353,108 @@ function goHome() {
 function syncPickBar() {
   $('pickBar').hidden = !picked.length || $('home').hidden;
   $('useScenes').textContent = picked.length === 1 ? 'Use this picture' : `Use these ${picked.length} pictures`;
-  for (const b of $('sceneGrid').children) {
-    const i = picked.indexOf(b.dataset.id);
+  for (const b of document.querySelectorAll('.scene')) {
+    const i = picked.findIndex((p) => p.key === b.dataset.key);
     b.setAttribute('aria-pressed', String(i >= 0));
     b.querySelector('.badge').textContent = i >= 0 ? String(i + 1) : '';
   }
+}
+function togglePick(item) {
+  const i = picked.findIndex((p) => p.key === item.key);
+  if (i >= 0) picked.splice(i, 1);
+  else if (picked.length >= 12) { toast('Twelve pictures is the most one GIF can hold.'); return; }
+  else picked.push(item);
+  syncPickBar();
+}
+function pictureTile(item, picture, name, credit) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'scene'; b.dataset.key = item.key;
+  const badge = document.createElement('span'); badge.className = 'badge';
+  const label = document.createElement('span'); label.className = 'label'; label.textContent = name;
+  if (credit) { const c = document.createElement('small'); c.textContent = credit; label.appendChild(c); }
+  b.append(picture, badge, label);
+  b.onclick = () => togglePick(item);
+  return b;
 }
 function fillScenes(cat) {
   const grid = $('sceneGrid'); grid.textContent = '';
   for (const sc of SCENES) {
     if (cat !== 'All' && sc.cat !== cat) continue;
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'scene'; b.dataset.id = sc.id;
     const thumb = drawScene(sc, 240); thumb.setAttribute('aria-hidden', 'true');
-    const badge = document.createElement('span'); badge.className = 'badge';
-    const label = document.createElement('span'); label.className = 'label'; label.textContent = sc.name;
-    b.append(thumb, badge, label);
-    b.onclick = () => {
-      const i = picked.indexOf(sc.id);
-      if (i >= 0) picked.splice(i, 1);
-      else if (picked.length >= 12) { toast('Twelve pictures is the most one GIF can hold.'); return; }
-      else picked.push(sc.id);
-      syncPickBar();
-    };
-    grid.appendChild(b);
+    grid.appendChild(pictureTile({ key: 'scene:' + sc.id, kind: 'scene', scene: sc }, thumb, sc.name));
   }
   syncPickBar();
+}
+
+/* ---------- Real photos from the web ---------- */
+const WEB_THEMES = {
+  "Let's go for a walk": 'family walking path', 'Beach day': 'australia beach sunny', "Surf's up": 'surfing wave',
+  'Beach sunset': 'beach sunset', 'Fish and chips': 'fish and chips', 'Gum trees': 'eucalyptus forest australia',
+  'Koalas': 'koala', 'Kangaroos': 'kangaroo', 'Campfire': 'campfire night', 'Bush walk': 'bushwalking track australia',
+  'Wheels up': 'aeroplane wing window clouds', 'Airport': 'airport terminal', 'Road trip': 'outback road australia',
+  'Caravan': 'caravan camping', 'Sausage sizzle': 'sausages barbecue', 'Rainy day': 'rain umbrella',
+  'Running late': 'alarm clock', 'Sunny day': 'blue sky sunshine',
+};
+const strip = (html) => { const d = document.createElement('div'); d.innerHTML = String(html || ''); return (d.textContent || '').trim(); };
+const short = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
+async function searchOpenverse(q) {
+  const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=20`, { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error('openverse ' + r.status);
+  const j = await r.json();
+  return (j.results || []).filter((x) => x.thumbnail).map((x) => ({
+    key: 'web:ov:' + x.id, kind: 'web', src: x.thumbnail, title: x.title || 'Photo',
+    credit: [x.creator, x.license ? 'CC ' + String(x.license).toUpperCase() : ''].filter(Boolean).join(' · '),
+  }));
+}
+async function searchCommons(q) {
+  const u = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=20' +
+    `&gsrsearch=${encodeURIComponent('filetype:bitmap ' + q)}&prop=imageinfo&iiprop=url|mime|extmetadata&iiurlwidth=640&iiextmetadatafilter=Artist|LicenseShortName`;
+  const r = await fetch(u);
+  if (!r.ok) throw new Error('commons ' + r.status);
+  const j = await r.json();
+  return Object.values((j.query && j.query.pages) || {}).sort((a, b) => a.index - b.index).map((p) => {
+    const ii = (p.imageinfo || [])[0] || {}; const md = ii.extmetadata || {};
+    if (!ii.thumburl || !/jpeg|png|webp/.test(ii.mime || '')) return null;
+    return {
+      key: 'web:wc:' + p.pageid, kind: 'web', src: ii.thumburl,
+      title: String(p.title || '').replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, '').replace(/_/g, ' '),
+      credit: [strip(md.Artist && md.Artist.value), md.LicenseShortName && md.LicenseShortName.value].filter(Boolean).join(' · '),
+    };
+  }).filter(Boolean);
+}
+let searchRun = 0;
+async function webSearch(q) {
+  q = q.trim(); if (!q) return;
+  const run = ++searchRun, grid = $('webGrid'), status = $('webStatus');
+  grid.textContent = ''; status.textContent = 'Looking for photos…';
+  let items = [];
+  for (const provider of [searchOpenverse, searchCommons]) {
+    try { items = await provider(q); if (items.length) break; } catch { /* try the next source */ }
+  }
+  if (run !== searchRun) return;
+  if (!items.length) {
+    status.textContent = navigator.onLine === false ? 'You look to be offline. Real photos need the internet.' : 'No photos found for that. Try different words.';
+    return;
+  }
+  status.textContent = items.length === 1 ? 'One photo found. Tap it if you like it.' : `${items.length} photos. Tap the ones you like.`;
+  for (const it of items) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous'; img.loading = 'lazy'; img.alt = it.title; img.src = it.src;
+    const tile = pictureTile(it, img, short(it.title, 40), short(it.credit, 48));
+    img.onerror = () => tile.remove();
+    grid.appendChild(tile);
+  }
+  syncPickBar();
+}
+function setMode(real) {
+  $('modeCartoon').setAttribute('aria-pressed', String(!real)); $('modeReal').setAttribute('aria-pressed', String(real));
+  $('cartoonPane').hidden = real; $('realPane').hidden = !real;
+  if (real && !$('webGrid').children.length && !$('webStatus').textContent) pickTheme("Let's go for a walk");
+}
+let webTheme = '';
+function pickTheme(name) {
+  webTheme = name; refreshChips($('webThemes'), (o) => o === webTheme);
+  $('webQ').value = ''; webSearch(WEB_THEMES[name]);
 }
 function buildStrip() {
   const m = state.media, strip = $('strip'); strip.textContent = '';
@@ -656,7 +759,14 @@ function init() {
   let sceneCat = 'All';
   chips($('sceneCats'), SCENE_CATS, (o) => o === sceneCat, (o) => { sceneCat = o; fillScenes(o); });
   fillScenes(sceneCat);
-  $('useScenes').onclick = useScenes;
+  $('useScenes').onclick = usePicked;
+  $('modeCartoon').onclick = () => setMode(false);
+  $('modeReal').onclick = () => setMode(true);
+  chips($('webThemes'), Object.keys(WEB_THEMES), (o) => o === webTheme, pickTheme);
+  $('webForm').onsubmit = (e) => {
+    e.preventDefault(); webTheme = ''; refreshChips($('webThemes'), () => false);
+    $('webQ').blur(); webSearch($('webQ').value);
+  };
   $('clearScenes').onclick = () => { picked.length = 0; syncPickBar(); };
   $('file').onchange = (e) => { handleFiles(e.target.files); e.target.value = ''; };
   for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => showTab(b.dataset.tab);

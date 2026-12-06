@@ -160,7 +160,7 @@ export const SCENES = [
     for (const [y, x0, x1] of [[380, 40, 250], [450, 10, 200], [520, 60, 230], [590, 30, 180]]) { c.beginPath(); c.moveTo(x0, y); c.lineTo(x1, y); c.stroke(); }
     em(c, '⏰', 520, 200, 230, 0.2); em(c, '🏃', 400, 500, 280, 0, true); em(c, '👟', 150, 660, 80); em(c, '🥪', 600, 620, 90, 0.4); em(c, '💦', 560, 420, 70);
   } },
-  { id: 'morning-walk', name: 'Walkies', cat: 'Family classics', draw(c) {
+  { id: 'morning-walk', name: "Let's go for a walk", cat: 'Family classics', draw(c) {
     sky(c, ['#58B8F5', '#C5ECFF', '#FFF3C9'], 430); sun(c, 130, 130, 62); cloud(c, 420, 100, 0.7);
     hills(c, 410, 30, '#9ACB84', 0.8); band(c, 440, '#84C06E', '#69A655');
     c.fillStyle = '#E7D2A6'; c.beginPath(); c.moveTo(0, 560); c.quadraticCurveTo(360, 500, 720, 580); c.lineTo(720, 690); c.quadraticCurveTo(360, 610, 0, 680); c.fill();
