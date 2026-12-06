@@ -33,6 +33,7 @@
     <div class="seg" role="group" aria-label="Picture style">
       <button id="modeCartoon" type="button" aria-pressed="true">🎨 Cartoon</button>
       <button id="modeReal" type="button" aria-pressed="false">📷 Real photos</button>
+      <button id="modeTrend" type="button" aria-pressed="false" hidden>🔥 Trending</button>
     </div>
     <div id="cartoonPane">
       <div id="sceneCats" class="chips"></div>
@@ -47,6 +48,15 @@
       <p id="webStatus" class="note" role="status"></p>
       <div id="webGrid" class="scene-grid"></div>
       <p class="note">Real photos come from Openverse and Wikimedia Commons, which collect free-to-use pictures. This part needs an internet connection.</p>
+    </div>
+    <div id="trendPane" hidden>
+      <form id="trendForm" class="row">
+        <input id="trendQ" type="text" placeholder="Search GIFs, or leave empty for trending…" aria-label="Search GIFs" enterkeyhint="search" autocomplete="off">
+        <button class="btn primary">Search</button>
+      </form>
+      <p id="trendStatus" class="note" role="status"></p>
+      <div id="trendGrid" class="scene-grid"></div>
+      <p class="note">Tap a GIF to open it, then trim it and add your own words and stickers. Powered by GIPHY.</p>
     </div>
     <p class="private">Your photos never leave your phone. Everything is made right here on your device.</p>
     <div id="pickBar" class="pickbar" hidden>
@@ -82,10 +92,11 @@
     </div>
 
     <nav class="tabs" role="tablist" aria-label="Editing steps">
-      <button role="tab" data-tab="trim" aria-selected="true">✂️ Trim</button>
-      <button role="tab" data-tab="text" aria-selected="false">💬 Text</button>
-      <button role="tab" data-tab="stickers" aria-selected="false">⭐ Stickers</button>
-      <button role="tab" data-tab="share" aria-selected="false">🚀 Share</button>
+      <button role="tab" data-tab="trim" aria-selected="true"><span aria-hidden="true">✂️</span>Trim</button>
+      <button role="tab" data-tab="effects" aria-selected="false"><span aria-hidden="true">✨</span>Effects</button>
+      <button role="tab" data-tab="text" aria-selected="false"><span aria-hidden="true">💬</span>Text</button>
+      <button role="tab" data-tab="stickers" aria-selected="false"><span aria-hidden="true">⭐</span>Stickers</button>
+      <button role="tab" data-tab="share" aria-selected="false"><span aria-hidden="true">🚀</span>Share</button>
     </nav>
 
     <div class="panels">
@@ -103,6 +114,12 @@
         <label class="field"><span>Zoom in</span><input id="zoom" type="range" min="1" max="3" step="0.01" value="1"></label>
         <p class="note">Drag the picture to choose which part shows.</p>
         <button id="changeBtn" class="btn ghost">← Start again with different pictures</button>
+      </div>
+
+      <div class="panel card" id="panel-effects" hidden>
+        <div class="field"><span>Falling and floating</span><div id="fxChips" class="chips"></div></div>
+        <div class="field"><span>Make the picture move</span><div id="motionChips" class="chips"></div></div>
+        <p class="note">Effects play over your picture. Text and stickers stay on top.</p>
       </div>
 
       <div class="panel card" id="panel-text" hidden>

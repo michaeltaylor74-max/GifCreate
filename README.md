@@ -4,6 +4,8 @@ A free, phone-friendly web app for making funny, kind GIFs from your own photos 
 
 - Pick your own photos or a short video, or choose from 17 built-in cartoon pictures (beach, bush, trips and family classics), or search free-to-use real photos from Openverse and Wikimedia Commons
 - Trim the video (up to 6 seconds) or set how long each photo shows; choose a shape and zoom
+- The cartoon pictures move, and any picture can have effects (confetti, hearts, sparkles, bubbles, rain, sunbeams) and motion (slow zoom, sway, bounce, shake)
+- Optional Trending tab: paste a free GIPHY API key into `config.js` to browse trending GIFs and remix them
 - Add text, emoji stickers and "kind words" stickers; drag, pinch, tilt and animate them
 - Share straight to WhatsApp (or any app) from the share sheet, or save the GIF to the device
 

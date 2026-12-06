@@ -1,5 +1,6 @@
 import { GIFEncoder, quantize, applyPalette } from './vendor/gifenc.esm.js';
-import { SCENES, SCENE_CATS, drawScene } from './scenes.js';
+import { SCENES, SCENE_CATS, drawScene, renderScene } from './scenes.js';
+import { GIPHY_KEY } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -39,6 +40,9 @@ const STYLES = ['Outline', 'Plain', 'Label'];
 const COLORS = ['#FFFFFF', '#1B1626', '#FFC93C', '#FF7A5C', '#FF8FB1', '#A592FF', '#7FD6FF', '#2EC4A6'];
 const ANIMS = ['None', 'Bounce', 'Wiggle', 'Pulse', 'Spin', 'Float'];
 const ASPECTS = { Original: null, Square: 1, Tall: 4 / 5, Story: 9 / 16, Wide: 16 / 9 };
+const EFFECTS = ['None', 'Confetti', 'Hearts', 'Sparkles', 'Bubbles', 'Rain', 'Sunbeams'];
+const MOTIONS = ['None', 'Slow zoom', 'Sway', 'Bounce', 'Shake'];
+const TAU = Math.PI * 2;
 const SIZES = { Small: 320, Medium: 480, Large: 640 };
 const MAX_VIDEO = 6; // seconds
 const PREVIEW_LONG = 720;
@@ -46,7 +50,7 @@ const PREVIEW_LONG = 720;
 /* ---------- State ---------- */
 const state = {
   media: null,          // {type:'photos', frames:[canvas], frameDur} | {type:'video', el, start, end, w, h}
-  aspect: 'Original', zoom: 1, panX: 0, panY: 0,
+  aspect: 'Original', zoom: 1, panX: 0, panY: 0, effect: 'None', motion: 'None',
   layers: [], selected: null, nextId: 1,
   size: 'Medium', exporting: false, recording: false,
   t0: performance.now(), result: null,
@@ -106,6 +110,23 @@ function resizeStage() {
 }
 
 /* ---------- Drawing ---------- */
+// Position within a repeating cycle of roughly `period` seconds that always fits the GIF a whole number of times.
+function loopPhase(t, period) {
+  const dur = duration();
+  const p = (t / dur) * Math.max(1, Math.round(dur / period));
+  return p - Math.floor(p);
+}
+function seeded(seed) { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
+function motionState(t) {
+  const p = loopPhase(t, 2.4), s = Math.sin(TAU * p);
+  switch (state.motion) {
+    case 'Slow zoom': return { s: 1 + 0.07 * (1 - Math.cos(TAU * p)) };
+    case 'Sway': return { s: 1.1, rot: 0.035 * s };
+    case 'Bounce': return { s: 1.08, dy: 0.03 - Math.abs(Math.sin(TAU * p)) * 0.06 };
+    case 'Shake': return { s: 1.06, dx: Math.sin(TAU * p * 6) * 0.012, dy: Math.cos(TAU * p * 5) * 0.008 };
+    default: return null;
+  }
+}
 function drawMedia(ctx, W, H, t) {
   const m = state.media;
   ctx.fillStyle = '#1B1626'; ctx.fillRect(0, 0, W, H);
@@ -115,12 +136,64 @@ function drawMedia(ctx, W, H, t) {
   else {
     const i = m.frames.length > 1 ? Math.min(m.frames.length - 1, Math.floor(t / m.frameDur + 1e-6)) : 0;
     src = m.frames[i]; mw = src.width; mh = src.height;
+    if (src.scene) renderScene(src.scene, src, loopPhase(t, 2));
   }
   const s = Math.max(W / mw, H / mh) * state.zoom;
   const dw = mw * s, dh = mh * s;
   const x = (W - dw) / 2 + state.panX * (dw - W) / 2;
   const y = (H - dh) / 2 + state.panY * (dh - H) / 2;
+  const mo = motionState(t);
+  ctx.save();
+  if (mo) {
+    ctx.translate(W / 2 + (mo.dx || 0) * W, H / 2 + (mo.dy || 0) * H);
+    ctx.rotate(mo.rot || 0); ctx.scale(mo.s, mo.s); ctx.translate(-W / 2, -H / 2);
+  }
   try { ctx.drawImage(src, x, y, dw, dh); } catch { /* video not ready yet */ }
+  ctx.restore();
+}
+const CONFETTI = ['#FF7A5C', '#FFC93C', '#2EC4A6', '#7FD6FF', '#A592FF', '#FF8FB1'];
+function drawEffect(ctx, W, H, t) {
+  const fx = state.effect;
+  if (fx === 'None') return;
+  const p = loopPhase(t, 2.6), r = seeded(42);
+  ctx.save();
+  if (fx === 'Sunbeams') {
+    ctx.translate(W * 0.86, H * 0.1); ctx.rotate((p * TAU) / 10);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, W * 1.2);
+    g.addColorStop(0, 'rgba(255,236,150,.6)'); g.addColorStop(1, 'rgba(255,236,150,0)');
+    ctx.fillStyle = g;
+    for (let i = 0; i < 10; i++) { ctx.rotate(TAU / 10); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-W * 0.14, W * 1.3); ctx.lineTo(W * 0.14, W * 1.3); ctx.fill(); }
+    ctx.restore(); return;
+  }
+  const n = { Confetti: 42, Hearts: 14, Sparkles: 18, Bubbles: 16, Rain: 70 }[fx];
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 0; i < n; i++) {
+    const x0 = r(), y0 = r(), k = 1 + Math.floor(r() * 2), ph = r() * TAU, sz = r();
+    const fall = ((y0 + p * k) % 1) * 1.2 - 0.1;
+    const sway = Math.sin(TAU * p * 2 + ph);
+    if (fx === 'Confetti') {
+      ctx.save(); ctx.translate((x0 + 0.03 * sway) * W, fall * H); ctx.rotate(TAU * p * k * 2 + ph);
+      ctx.fillStyle = CONFETTI[i % CONFETTI.length]; const w = W * (0.018 + 0.012 * sz); ctx.fillRect(-w / 2, -w / 4, w, w / 2); ctx.restore();
+    } else if (fx === 'Hearts') {
+      ctx.globalAlpha = Math.min(1, fall * 4 + 0.4);
+      ctx.font = `${W * (0.05 + 0.05 * sz)}px "Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji",sans-serif`;
+      ctx.fillText(i % 3 ? '❤️' : '💛', (x0 + 0.03 * sway) * W, (1 - fall) * H);
+    } else if (fx === 'Sparkles') {
+      const tw = Math.max(0, Math.sin(TAU * p * k + ph)); if (tw < 0.05) continue;
+      ctx.font = `${W * (0.04 + 0.06 * sz) * tw}px "Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji",sans-serif`;
+      ctx.fillText('✨', x0 * W, y0 * H);
+    } else if (fx === 'Bubbles') {
+      const rad = W * (0.015 + 0.03 * sz); const bx = (x0 + 0.025 * sway) * W, by = (1 - fall) * H;
+      ctx.lineWidth = Math.max(1.5, W * 0.004); ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.fillStyle = 'rgba(255,255,255,.18)';
+      ctx.beginPath(); ctx.arc(bx, by, rad, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.beginPath(); ctx.arc(bx - rad * 0.35, by - rad * 0.35, rad * 0.18, 0, TAU); ctx.fill();
+    } else {
+      const ry = ((y0 + p * k * 2) % 1) * 1.2 - 0.1;
+      ctx.strokeStyle = 'rgba(225,240,255,.75)'; ctx.lineWidth = Math.max(1.5, W * 0.004); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x0 * W, ry * H); ctx.lineTo(x0 * W - W * 0.012, ry * H + W * 0.045); ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 
 function setFont(ctx, L, px) {
@@ -216,6 +289,7 @@ function drawLayer(ctx, L, W, H, t, dur, showSelection) {
 }
 function render(ctx, W, H, t, forOutput) {
   drawMedia(ctx, W, H, t);
+  drawEffect(ctx, W, H, t);
   const dur = duration();
   for (const L of state.layers) drawLayer(ctx, L, W, H, t, dur, !forOutput && L.id === state.selected);
 }
@@ -294,7 +368,8 @@ async function handleFiles(files) {
       let d = el.duration;
       if (!isFinite(d) || d <= 0) d = MAX_VIDEO;
       releaseMedia();
-      state.media = { type: 'video', el, w: el.videoWidth, h: el.videoHeight, total: d, start: 0, end: Math.min(d, 3) };
+      state.media = { type: 'video', el, w: el.videoWidth, h: el.videoHeight, total: d, start: 0, end: Math.min(d, state.wholeClip ? MAX_VIDEO : 3) };
+      state.wholeClip = false;
       if (list.length > 1) toast('I used the video. Photos and videos can\'t be mixed just yet.');
     } else {
       const photos = list.filter((f) => f.type.startsWith('image/') || !f.type).slice(0, 12);
@@ -336,7 +411,7 @@ async function usePicked() {
   btn.disabled = true; btn.textContent = 'Getting your pictures…';
   const frames = []; let missed = 0;
   for (const it of picked) {
-    try { frames.push(it.kind === 'scene' ? drawScene(it.scene, 720) : await webToCanvas(it.src)); }
+    try { frames.push(it.kind === 'scene' ? Object.assign(drawScene(it.scene, 720), { scene: it.scene }) : await webToCanvas(it.src)); }
     catch { missed++; }
   }
   btn.disabled = false;
@@ -356,7 +431,7 @@ function syncPickBar() {
   for (const b of document.querySelectorAll('.scene')) {
     const i = picked.findIndex((p) => p.key === b.dataset.key);
     b.setAttribute('aria-pressed', String(i >= 0));
-    b.querySelector('.badge').textContent = i >= 0 ? String(i + 1) : '';
+    const badge = b.querySelector('.badge'); if (badge) badge.textContent = i >= 0 ? String(i + 1) : '';
   }
 }
 function togglePick(item) {
@@ -446,10 +521,60 @@ async function webSearch(q) {
   }
   syncPickBar();
 }
-function setMode(real) {
-  $('modeCartoon').setAttribute('aria-pressed', String(!real)); $('modeReal').setAttribute('aria-pressed', String(real));
-  $('cartoonPane').hidden = real; $('realPane').hidden = !real;
-  if (real && !$('webGrid').children.length && !$('webStatus').textContent) pickTheme("Let's go for a walk");
+function setMode(mode) {
+  for (const [id, name] of [['modeCartoon', 'cartoon'], ['modeReal', 'real'], ['modeTrend', 'trend']]) $(id).setAttribute('aria-pressed', String(mode === name));
+  $('cartoonPane').hidden = mode !== 'cartoon'; $('realPane').hidden = mode !== 'real'; $('trendPane').hidden = mode !== 'trend';
+  if (mode === 'real' && !$('webGrid').children.length && !$('webStatus').textContent) pickTheme("Let's go for a walk");
+  if (mode === 'trend' && !$('trendGrid').children.length && !$('trendStatus').textContent) trendSearch('');
+}
+
+/* ---------- Trending GIFs (GIPHY) ---------- */
+let trendRun = 0;
+async function trendSearch(q) {
+  q = q.trim();
+  const run = ++trendRun, grid = $('trendGrid'), status = $('trendStatus');
+  grid.textContent = ''; status.textContent = q ? 'Looking for GIFs…' : 'Finding what\'s trending…';
+  let data = [];
+  try {
+    const base = 'https://api.giphy.com/v1/gifs/';
+    const r = await fetch((q ? `${base}search?q=${encodeURIComponent(q)}&` : `${base}trending?`) + `api_key=${encodeURIComponent(GIPHY_KEY)}&limit=24&rating=g`);
+    if (r.status === 429) { if (run === trendRun) status.textContent = 'Trending has had a busy hour. Try again a bit later.'; return; }
+    if (!r.ok) throw new Error('giphy ' + r.status);
+    data = (await r.json()).data || [];
+  } catch {
+    if (run === trendRun) status.textContent = navigator.onLine === false ? 'You look to be offline. Trending needs the internet.' : 'Couldn\'t reach the GIF library just now. Try again shortly.';
+    return;
+  }
+  if (run !== trendRun) return;
+  const items = data.map((g) => {
+    const im = g.images || {};
+    const mp4 = (im.original && im.original.mp4) || (im.fixed_height && im.fixed_height.mp4) || (im.original_mp4 && im.original_mp4.mp4);
+    const still = (im.fixed_width && (im.fixed_width.webp || im.fixed_width.url)) || (im.preview_gif && im.preview_gif.url);
+    return mp4 && still ? { mp4, still, title: (g.title || 'GIF').replace(/\s*GIF( by .*)?$/i, '') || 'GIF' } : null;
+  }).filter(Boolean);
+  if (!items.length) { status.textContent = 'No GIFs found for that. Try different words.'; return; }
+  status.textContent = q ? `${items.length} GIFs. Tap one to make it yours.` : 'Trending right now. Tap one to make it yours.';
+  for (const it of items) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'scene trend';
+    const img = new Image(); img.loading = 'lazy'; img.alt = it.title; img.src = it.still;
+    const label = document.createElement('span'); label.className = 'label'; label.textContent = short(it.title, 40);
+    b.append(img, label);
+    b.onclick = () => openTrending(it, b);
+    grid.appendChild(b);
+  }
+}
+async function openTrending(it, tile) {
+  if (state.loadingTrend) return;
+  state.loadingTrend = true; tile.classList.add('busy'); toast('Getting that one ready…', 8000);
+  try {
+    const r = await fetch(it.mp4);
+    if (!r.ok) throw new Error('fetch ' + r.status);
+    const blob = await r.blob();
+    state.wholeClip = true; state.appendMode = false;
+    await handleFiles([new File([blob], 'trending.mp4', { type: blob.type || 'video/mp4' })]);
+    $('toast').hidden = true;
+  } catch { toast('That one wouldn\'t open. Try another.'); }
+  state.loadingTrend = false; tile.classList.remove('busy');
 }
 let webTheme = '';
 function pickTheme(name) {
@@ -480,7 +605,8 @@ function buildStrip() {
   }
 }
 function openEditor() {
-  Object.assign(state, { aspect: 'Original', zoom: 1, panX: 0, panY: 0, layers: [], selected: null, t0: performance.now() });
+  Object.assign(state, { aspect: 'Original', zoom: 1, panX: 0, panY: 0, effect: 'None', motion: 'None', layers: [], selected: null, t0: performance.now() });
+  refreshChips($('fxChips'), (o) => o === state.effect); refreshChips($('motionChips'), (o) => o === state.motion);
   $('home').hidden = true; $('editor').hidden = false; $('pickBar').hidden = true;
   resizeStage(); syncTrimUI(); syncLayerUI(); showTab('trim');
   refreshChips($('aspectChips'), (o) => o === state.aspect);
@@ -656,7 +782,8 @@ async function makeGif() {
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const ctx = c.getContext('2d', { willReadFrequently: true });
     const dur = duration();
-    const animated = state.layers.some((l) => l.anim !== 'None');
+    const animated = state.layers.some((l) => l.anim !== 'None') || state.effect !== 'None' || state.motion !== 'None' ||
+      (m.type === 'photos' && m.frames.some((f) => f.scene));
     let times, delay;
     if (m.type === 'photos' && !animated) {
       times = m.frames.map((_, i) => i * m.frameDur + 0.001); delay = m.frameDur * 1000;
@@ -760,8 +887,13 @@ function init() {
   chips($('sceneCats'), SCENE_CATS, (o) => o === sceneCat, (o) => { sceneCat = o; fillScenes(o); });
   fillScenes(sceneCat);
   $('useScenes').onclick = usePicked;
-  $('modeCartoon').onclick = () => setMode(false);
-  $('modeReal').onclick = () => setMode(true);
+  $('modeCartoon').onclick = () => setMode('cartoon');
+  $('modeReal').onclick = () => setMode('real');
+  $('modeTrend').onclick = () => setMode('trend');
+  $('modeTrend').hidden = !GIPHY_KEY;
+  $('trendForm').onsubmit = (e) => { e.preventDefault(); $('trendQ').blur(); trendSearch($('trendQ').value); };
+  chips($('fxChips'), EFFECTS, (o) => o === state.effect, (o) => { state.effect = o; });
+  chips($('motionChips'), MOTIONS, (o) => o === state.motion, (o) => { state.motion = o; });
   chips($('webThemes'), Object.keys(WEB_THEMES), (o) => o === webTheme, pickTheme);
   $('webForm').onsubmit = (e) => {
     e.preventDefault(); webTheme = ''; refreshChips($('webThemes'), () => false);

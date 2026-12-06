@@ -1,6 +1,6 @@
 // Offline support: serve the saved copy straight away, refresh it in the background.
-const CACHE = 'bobos-gifs-v3';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'scenes.js', 'vendor/gifenc.esm.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+const CACHE = 'bobos-gifs-v4';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'scenes.js', 'config.js', 'vendor/gifenc.esm.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });

@@ -128,7 +128,7 @@ input[type=text] {
 input[type=range] { width: 100%; accent-color: var(--primary); height: 32px; margin: 0; }
 .note { margin: 0; color: var(--muted); font-size: .88rem; }
 
-.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
 .tabs button {
   font: inherit; font-weight: 700; font-size: .92rem;
   border: 2px solid var(--line); background: var(--card); color: var(--ink);
@@ -217,7 +217,7 @@ dialog.sheet ol { margin: 0; padding-left: 22px; }
 }
 
 /* Cartoon / real photo switch and web results */
-.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 12px 0 4px; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin: 12px 0 4px; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
 .seg button { font: inherit; font-weight: 800; min-height: 46px; border: 0; border-radius: 13px; background: transparent; color: var(--ink); cursor: pointer; }
 .seg button[aria-pressed=true] { background: var(--violet); color: #fff; }
 @media (prefers-color-scheme: dark) { .seg button[aria-pressed=true] { color: #17112B; } }
@@ -226,3 +226,9 @@ dialog.sheet ol { margin: 0; padding-left: 22px; }
 #realPane .chips { margin: 6px 0 0; }
 .scene img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--line); }
 .scene .label small { display: block; font-weight: 400; font-size: .72rem; color: var(--muted); overflow-wrap: anywhere; }
+
+.tabs button { display: grid; justify-items: center; gap: 1px; font-size: .78rem; padding: 6px 2px; }
+.tabs button span { font-size: 1.25rem; line-height: 1.1; }
+.seg button { font-size: .92rem; padding: 0 4px; }
+#trendPane { display: grid; gap: 10px; }
+.scene.busy { opacity: .5; }

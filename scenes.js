@@ -2,6 +2,12 @@
 // Every scene is drawn in a 720 x 720 space and scaled to whatever size is asked for.
 const EMOJI = '"Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji",sans-serif';
 const S = 720;
+const TAU = Math.PI * 2;
+let P = 0; // where we are in the loop, 0 to 1. Everything below repeats cleanly as P wraps round.
+const osc = (k = 1, ph = 0) => Math.sin(TAU * P * k + ph);
+// Characters that move more than the gentle default: [how far, how many times per loop]
+const LIVELY = { '🏃': [2.6, 2], '✈️': [2.2, 1], '🏄': [2.4, 1], '🔥': [1.6, 2], '🚗': [1, 2], '🚙': [1, 2], '🚐': [1, 2],
+  '🚶': [1.6, 2], '🚶‍♀️': [1.6, 2], '🐕': [2.2, 2], '🦘': [3, 1], '🐦': [2.2, 1], '⏰': [1.6, 4], '🌭': [1.2, 2], '🐬': [3, 1], '😎': [1.5, 1], '💤': [2, 1], '💨': [2, 2], '💦': [2, 2] };
 
 function sky(c, stops, y1 = S) {
   const g = c.createLinearGradient(0, 0, 0, y1);
@@ -14,11 +20,14 @@ function band(c, y, col, col2) {
   c.fillRect(0, y, S, S - y);
 }
 function sun(c, x, y, r, col = '#FFD84D', glow = 'rgba(255,216,77,.35)') {
-  c.fillStyle = glow; c.beginPath(); c.arc(x, y, r * 1.7, 0, 7); c.fill();
+  c.save(); c.translate(x, y); c.rotate((P * TAU) / 12); c.fillStyle = glow;
+  for (let i = 0; i < 12; i++) { c.rotate(TAU / 12); c.beginPath(); c.moveTo(-r * 0.16, 0); c.lineTo(0, -r * (2.1 + 0.15 * osc(2))); c.lineTo(r * 0.16, 0); c.fill(); }
+  c.restore();
+  c.fillStyle = glow; c.beginPath(); c.arc(x, y, r * (1.6 + 0.12 * osc(1)), 0, 7); c.fill();
   c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
 }
 function cloud(c, x, y, s, col = '#FFFFFF') {
-  c.fillStyle = col;
+  x += 18 * osc(1, x * 0.01); c.fillStyle = col;
   for (const [dx, dy, r] of [[0, 0, 40], [45, -18, 50], [95, 0, 42], [48, 12, 46]]) {
     c.beginPath(); c.arc(x + dx * s, y + dy * s, r * s, 0, 7); c.fill();
   }
@@ -30,10 +39,13 @@ function hills(c, y, amp, col, phase = 0, freq = 1) {
 }
 function wave(c, y, amp, col, phase = 0) {
   c.fillStyle = col; c.beginPath(); c.moveTo(0, S);
-  for (let x = 0; x <= S; x += 8) c.lineTo(x, y + Math.sin(x / 38 + phase) * amp);
+  for (let x = 0; x <= S; x += 8) c.lineTo(x, y + 3 * osc(1, phase) + Math.sin(x / 38 + phase + TAU * P) * amp);
   c.lineTo(S, S); c.fill();
 }
 function em(c, ch, x, y, size, rot = 0, flip = false) {
+  const [mv, k] = LIVELY[ch] || [1, 1]; const ph = x * 0.013 + y * 0.007;
+  y -= Math.abs(Math.sin(Math.PI * P * k + ph)) * size * 0.07 * mv - size * 0.035 * mv;
+  rot += osc(k, ph + 1) * 0.05 * mv;
   c.save(); c.translate(x, y); c.rotate(rot); if (flip) c.scale(-1, 1);
   c.font = `${size}px ${EMOJI}`; c.textAlign = 'center'; c.textBaseline = 'middle';
   c.fillStyle = '#000'; c.fillText(ch, 0, 0); c.restore();
@@ -51,13 +63,13 @@ function gum(c, x, y, h, leaf = '#5E9E6B') {
 function rand(seed) { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
 function rain(c, n, col = 'rgba(255,255,255,.55)') {
   const r = rand(7); c.strokeStyle = col; c.lineWidth = 3; c.lineCap = 'round';
-  for (let i = 0; i < n; i++) { const x = r() * S, y = r() * S; c.beginPath(); c.moveTo(x, y); c.lineTo(x - 9, y + 30); c.stroke(); }
+  for (let i = 0; i < n; i++) { const x = r() * S, y = (r() * S + P * S * 2) % S; c.beginPath(); c.moveTo(x, y); c.lineTo(x - 9, y + 30); c.stroke(); }
 }
 function road(c, yTop, col = '#4A4E5A') {
   c.fillStyle = col; c.beginPath(); c.moveTo(S * 0.47, yTop); c.lineTo(S * 0.53, yTop); c.lineTo(S * 0.95, S); c.lineTo(S * 0.05, S); c.fill();
   c.fillStyle = '#FFE28A';
   for (let i = 0; i < 6; i++) {
-    const t0 = i / 6, t1 = t0 + 0.09;
+    const t0 = ((i + P * 2) % 6) / 6, t1 = t0 + 0.09;
     const y0 = yTop + (S - yTop) * t0 * t0, y1 = yTop + (S - yTop) * Math.min(1, t1) ** 2;
     const w0 = 3 + 14 * t0, w1 = 3 + 14 * t1;
     c.beginPath(); c.moveTo(S / 2 - w0 / 2, y0); c.lineTo(S / 2 + w0 / 2, y0); c.lineTo(S / 2 + w1 / 2, y1); c.lineTo(S / 2 - w1 / 2, y1); c.fill();
@@ -101,9 +113,9 @@ export const SCENES = [
   } },
   { id: 'campfire', name: 'Campfire night', cat: 'Bush', draw(c) {
     sky(c, ['#0E1433', '#27306B', '#5A4B8A'], 520); const r = rand(11); c.fillStyle = '#FFFFFF';
-    for (let i = 0; i < 70; i++) { c.beginPath(); c.arc(r() * S, r() * 430, 1 + r() * 2.2, 0, 7); c.fill(); }
-    em(c, '🌙', 590, 110, 100); hills(c, 470, 35, '#1D2B3A', 1); band(c, 540, '#2A3324', '#1B2118');
-    c.fillStyle = 'rgba(255,170,60,.28)'; c.beginPath(); c.arc(360, 600, 190, 0, 7); c.fill();
+    for (let i = 0; i < 70; i++) { c.globalAlpha = 0.55 + 0.45 * Math.sin(TAU * P * 2 + i); c.beginPath(); c.arc(r() * S, r() * 430, 1 + r() * 2.2, 0, 7); c.fill(); }
+    c.globalAlpha = 1; em(c, '🌙', 590, 110, 100); hills(c, 470, 35, '#1D2B3A', 1); band(c, 540, '#2A3324', '#1B2118');
+    c.fillStyle = 'rgba(255,170,60,.28)'; c.beginPath(); c.arc(360, 600, 190 * (1 + 0.07 * osc(3)), 0, 7); c.fill();
     em(c, '⛺', 170, 520, 210); em(c, '🔥', 380, 590, 150); em(c, '🪵', 380, 665, 90); em(c, '🌲', 620, 470, 230);
   } },
   { id: 'koala', name: 'Koala spotting', cat: 'Bush', draw(c) {
@@ -175,8 +187,14 @@ export const SCENES = [
 
 export const SCENE_CATS = ['All', 'Beach', 'Bush', 'Trips', 'Family classics'];
 
-export function drawScene(scene, size) {
+// Draw a scene into an existing square canvas at a given point in its loop.
+export function renderScene(scene, cv, phase = 0) {
+  const c = cv.getContext('2d'); P = ((phase % 1) + 1) % 1;
+  c.setTransform(cv.width / S, 0, 0, cv.height / S, 0, 0); c.globalAlpha = 1; c.setLineDash([]);
+  scene.draw(c);
+}
+export function drawScene(scene, size, phase = 0) {
   const cv = document.createElement('canvas'); cv.width = cv.height = size;
-  const c = cv.getContext('2d'); c.scale(size / S, size / S); scene.draw(c);
+  renderScene(scene, cv, phase);
   return cv;
 }
